@@ -11,7 +11,7 @@ existing entities, tags/phases/integrations referenced actually exist).
 With --base, also checks that events already in the base file were not
 changed (UUIDs, parents, content).
 """
-import json, sys
+import json, os, sys
 
 TOP_KEYS = {"id", "metamodelVersion", "name", "packages", "version"}
 PKG_KEYS = {"createdAt", "description", "events", "forkOfPackageId", "forkOfPackageVersion",
@@ -127,6 +127,28 @@ def replay(events, state, err, where):
                 err(f"{where}: question {u} uses unknown integration")
 
 
+SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema", "kmp_schema_v20.json")
+
+
+def validate_with_schema(events):
+    """Check new events against the official DSW KM package schema (metamodel 20).
+    Source: https://github.com/ds-wizard/dsw-schemas/blob/master/schemas/km-package/kmp_schema_v20.json"""
+    try:
+        import jsonschema
+    except ImportError:
+        print("  (jsonschema not installed: skipping schema validation of new events)")
+        return None
+    with open(SCHEMA, encoding="utf-8") as f:
+        s = json.load(f)
+    event_schema = {"$defs": s["$defs"], **s["$defs"]["Event"]}
+    validator = jsonschema.Draft202012Validator(event_schema)
+    for e in events:
+        problems = list(validator.iter_errors(e))
+        if problems:
+            return f"new event {e.get('uuid')} does not match the DSW schema: {problems[0].message[:300]}"
+    return None
+
+
 def check(path, base=None):
     errors = []
     err = lambda m: errors.append(m)
@@ -170,6 +192,11 @@ def check(path, base=None):
         with open(base, encoding="utf-8") as f:
             b = json.load(f)
         newp = {p["version"]: p for p in pkgs}
+        # Validate events added since the base against the official DSW schema.
+        base_uuids = {e["uuid"] for bp in b["packages"] for e in bp["events"]}
+        added = [e for p in pkgs for e in p["events"] if e.get("uuid") not in base_uuids]
+        schema_err = validate_with_schema(added)
+        if schema_err: err(schema_err)
         for bp in b["packages"]:
             np_ = newp.get(bp["version"])
             if np_ is None:

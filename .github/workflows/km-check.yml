@@ -17,6 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - run: pip install jsonschema
       - name: Check every .km file against main
         run: |
           base_ref="${{ github.event.pull_request.base.sha || github.event.before }}"
