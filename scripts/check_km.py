@@ -102,6 +102,22 @@ def replay(events, state, err, where):
                     if u not in doomed and s["parent"] in doomed:
                         doomed.add(u); changed = True
             for u in doomed: del state[u]
+        elif et.startswith("Move"):
+            if ent not in state:
+                err(f"{loc}: moves {ent}, which does not exist"); continue
+            if state[ent]["parent"] != par:
+                err(f"{loc}: move parentUuid {par} is not the entity's parent {state[ent]['parent']}")
+            tgt = c.get("targetUuid")
+            kind = state[ent]["kind"]
+            tk = state.get(tgt, {}).get("kind")
+            if tk not in PARENTS.get(kind, set()):
+                err(f"{loc}: cannot move {kind} {ent} under {tgt} of kind {tk}"); continue
+            node = tgt
+            while node in state:
+                if node == ent:
+                    err(f"{loc}: moves {ent} under its own descendant"); break
+                node = state[node]["parent"]
+            state[ent]["parent"] = tgt
         elif et.startswith("Edit"):
             if ent not in state:
                 err(f"{loc}: edits {ent}, which does not exist"); continue
