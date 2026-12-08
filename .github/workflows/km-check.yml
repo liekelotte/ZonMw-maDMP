@@ -1,0 +1,39 @@
+name: Knowledge model structure check
+
+on:
+  pull_request:
+    paths: ["KMs/**", "scripts/check_km.py", ".github/workflows/km-check.yml"]
+  push:
+    branches: [main]
+    paths: ["KMs/**"]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check every .km file against main
+        run: |
+          base_ref="${{ github.event.pull_request.base.sha || github.event.before }}"
+          status=0
+          for f in KMs/*.km; do
+            if git cat-file -e "$base_ref:$f" 2>/dev/null; then
+              git show "$base_ref:$f" > /tmp/base.km
+              python3 scripts/check_km.py "$f" --base /tmp/base.km || status=1
+            else
+              # New file name (new version): compare with the newest .km on the base branch.
+              prev=$(git ls-tree --name-only "$base_ref" KMs/ | grep '\.km$' | sort -V | tail -1)
+              if [ -n "$prev" ]; then
+                git show "$base_ref:$prev" > /tmp/base.km
+                python3 scripts/check_km.py "$f" --base /tmp/base.km || status=1
+              else
+                python3 scripts/check_km.py "$f" || status=1
+              fi
+            fi
+          done
+          exit $status
